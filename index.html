@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="es">
+<!--
+════════════════════════════════════════════════════════════════════════
+  SBAR·AI  ·  VARIANTE Enfermería  ·  fork de plantilla-base.html
+  Entrenador de comunicación clínica estructurada ISBAR:
+  Modos: Práctica ISBAR (paso a paso, feedback por componente) ·
+         Evaluación libre (pega tu SBAR) · Modelo (genera el SBAR de referencia).
+  Rubrica ponderada: I(0.10) · S(0.25) · B(0.20) · A(0.25) · R(0.20).
+  Reutiliza kernel: openai/agente · dlWord/dlPDF · banner/busy · saveState.
+  Agentes: Generador de caso · Evaluador ISBAR (por componente y global) ·
+           Generador de modelo ISBAR.
+════════════════════════════════════════════════════════════════════════
+-->
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SBAR·AI · Comunicación clínica ISBAR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/docx/8.5.0/docx.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<style>
+  :root{
+    --paper:#EAF0EF;--card:#FFFFFF;--ink:#16292E;--muted:#5C7076;
+    --petrol:#0E4B54;--petrol-deep:#0A363D;--petrol-soft:#E3EDEC;
+    --line:#CEDAD8;--amber:#D98A00;--green:#1E9E8A;--coral:#D9573F;
+    --radius:14px;--shadow:0 1px 2px rgba(10,54,61,.06),0 8px 24px rgba(10,54,61,.06);
+  }
+  *{box-sizing:border-box}html,body{margin:0;padding:0}
+  body{font-family:'Inter',system-ui,sans-serif;color:var(--ink);background:var(--paper);line-height:1.5;-webkit-font-smoothing:antialiased}
+  h1,h2,h3,h4{font-family:'Libre Franklin',sans-serif;margin:0;letter-spacing:-.01em}
+  .mono{font-family:'JetBrains Mono',monospace}
+  button{font-family:inherit;cursor:pointer;border:none;background:none}
+  input,select,textarea{font-family:inherit;font-size:14px}
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+  header{background:var(--petrol-deep);color:#EAF0EF;position:sticky;top:0;z-index:20;border-bottom:1px solid #0a2a30}
+  .bar{max-width:1240px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .brand{display:flex;align-items:baseline;gap:10px}
+  .brand .logo{font-family:'Libre Franklin';font-weight:800;font-size:19px;letter-spacing:-.02em;color:#fff}
+  .brand .logo b{color:var(--amber)}
+  .brand .tag{font-size:11px;color:#8FB3B2;letter-spacing:.14em;text-transform:uppercase}
+
+  main{max-width:1240px;margin:0 auto;padding:22px 20px 60px;display:grid;grid-template-columns:1fr 320px;gap:22px}
+  @media(max-width:920px){main{grid-template-columns:1fr;padding:16px}}
+  .col-side{display:flex;flex-direction:column;gap:16px}
+  @media(max-width:920px){.col-side{order:-1}}
+
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:22px}
+  .panel:last-child{margin-bottom:0}
+  .panel-h{padding:13px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .panel-h h3{font-size:14px;font-weight:700}
+  .panel-h .eyebrow{font-family:'JetBrains Mono';font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+  .panel-b{padding:18px}
+
+  .field{margin-bottom:14px}.field:last-child{margin-bottom:0}
+  label.lab{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:6px}
+  .inp{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#FBFCFC;color:var(--ink)}
+  .inp:focus{outline:2px solid var(--petrol);outline-offset:-1px;border-color:var(--petrol)}
+  textarea.inp{resize:vertical}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:520px){.row2{grid-template-columns:1fr}}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 16px;border-radius:10px;font-weight:600;font-size:14px;transition:.15s}
+  .btn-primary{background:var(--petrol);color:#fff}.btn-primary:hover{background:var(--petrol-deep)}
+  .btn-primary:disabled{background:#9DB4B3;cursor:not-allowed}
+  .btn-amber{background:var(--amber);color:#2b1c00}.btn-amber:hover{filter:brightness(.95)}
+  .btn-ghost{background:var(--petrol-soft);color:var(--petrol)}.btn-ghost:hover{background:#d3e3e1}
+  .btn-line{border:1px solid var(--line);background:#fff;color:var(--ink);font-weight:500;font-size:13px;padding:9px 12px}
+  .btn-line:hover{border-color:var(--petrol);color:var(--petrol)}
+  .btn-block{width:100%}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+
+  .banner{border-radius:10px;padding:11px 14px;font-size:13px;margin-bottom:14px;display:none}
+  .banner.err{background:#FBE7E2;border:1px solid #E7B4A8;color:#9a2f1a}
+  .banner.info{background:#FFF3D6;border:1px solid #F0D89A;color:#5c4600}
+  .banner.ok{background:#DFF1ED;border:1px solid #A9D8CF;color:#0e6a5c}
+  .spin{width:15px;height:15px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;display:inline-block}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .foot{max-width:1240px;margin:0 auto;padding:8px 20px 40px;color:var(--muted);font-size:12px}
+  .foot code{font-family:'JetBrains Mono';font-size:11px}
+
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;flex-wrap:wrap}
+  .seg button{padding:8px 14px;font-size:12.5px;font-weight:600;color:var(--muted);background:#fff}
+  .seg button.on{background:var(--petrol);color:#fff}
+
+  /* Caso */
+  .caso-box{background:var(--petrol-soft);border:1px solid #bcd6d3;border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  .caso-box h4{font-family:'JetBrains Mono';font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--petrol);margin-bottom:6px}
+  .caso-box .ctx{font-family:'JetBrains Mono';font-size:11.5px;color:var(--muted);margin-bottom:6px}
+  .caso-box .txt{font-size:14.5px;white-space:pre-wrap}
+
+  /* Formulario ISBAR */
+  .isbar-comp{border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px;transition:.2s}
+  .isbar-comp.eval-ok{border-color:var(--green)}
+  .isbar-comp.eval-warn{border-color:var(--amber)}
+  .isbar-comp.eval-err{border-color:var(--coral)}
+  .comp-h{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+  .comp-badge{font-family:'Libre Franklin';font-weight:800;font-size:22px;width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none;color:#fff}
+  .comp-badge.I{background:#5C7076}.comp-badge.S{background:var(--coral)}.comp-badge.B{background:var(--amber)}
+  .comp-badge.A{background:var(--petrol)}.comp-badge.R{background:var(--green)}
+  .comp-lbl{font-weight:700;font-size:14.5px;flex:1}
+  .comp-peso{font-family:'JetBrains Mono';font-size:11px;color:var(--muted)}
+  .comp-nota{font-family:'JetBrains Mono';font-weight:700;font-size:13px;margin-left:auto}
+  .comp-hint{font-size:12px;color:var(--muted);margin-bottom:8px;font-style:italic}
+  .comp-fb{font-size:13px;margin-top:8px;padding:9px 11px;border-radius:8px;background:#F6F9F8;color:var(--muted);display:none}
+  .comp-fb.show{display:block}
+
+  /* Score global */
+  .score-big{display:flex;align-items:baseline;gap:12px;margin-bottom:6px;flex-wrap:wrap}
+  .score-big .num{font-family:'Libre Franklin';font-weight:800;font-size:44px;color:var(--petrol);letter-spacing:-.03em}
+  .score-big .den{font-size:16px;color:var(--muted);font-family:'JetBrains Mono'}
+  .score-big .verdict{margin-left:auto;font-size:13px;font-weight:700;padding:5px 12px;border-radius:20px}
+  .barwrap{height:7px;background:#E7EEED;border-radius:6px;overflow:hidden;margin-bottom:6px}
+  .barfill{height:100%;border-radius:6px;transition:width .6s}
+  .errlist{font-size:13px;margin:10px 0 0;padding-left:18px;color:var(--muted)}
+  .errlist li{margin-bottom:4px}
+
+  /* Modelo SBAR */
+  .modelo-box{background:#F6F9F8;border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:14px}
+  .modelo-comp{margin-bottom:12px}
+  .modelo-comp .mc-lbl{font-family:'JetBrains Mono';font-weight:700;font-size:11px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px}
+  .modelo-comp.I .mc-lbl{color:#5C7076}.modelo-comp.S .mc-lbl{color:var(--coral)}
+  .modelo-comp.B .mc-lbl{color:var(--amber)}.modelo-comp.A .mc-lbl{color:var(--petrol)}.modelo-comp.R .mc-lbl{color:var(--green)}
+  .modelo-comp .mc-txt{font-size:14px;white-space:pre-wrap}
+
+  /* Ref */
+  .ref .comp-row{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #EEF2F1;font-size:13px}
+  .ref .comp-row .badge{font-family:'Libre Franklin';font-weight:800;font-size:15px;width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;flex:none}
+  .ref .comp-row .badge.I{background:#5C7076}.ref .comp-row .badge.S{background:var(--coral)}.ref .comp-row .badge.B{background:var(--amber)}.ref .comp-row .badge.A{background:var(--petrol)}.ref .comp-row .badge.R{background:var(--green)}
+  .ref .comp-row .info .lbl{font-weight:700}.ref .comp-row .info .dl{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="bar">
+    <div class="brand"><span class="logo">SBAR·<b>AI</b></span><span class="tag">Comunicación clínica · ISBAR</span></div>
+  </div>
+</header>
+
+<main>
+  <div class="col-main">
+    <!-- CONFIG -->
+    <section class="panel" id="setupPanel">
+      <div class="panel-h"><span class="eyebrow">Config</span><h3>Preparar ejercicio</h3></div>
+      <div class="panel-b">
+        <div id="banner" class="banner"></div>
+        <div class="row2">
+          <div class="field"><label class="lab">Escenario</label>
+            <select class="inp" id="escenario">
+              <option value="deterioro">Deterioro del paciente (escalar al médico)</option>
+              <option value="traspaso">Traspaso de turno (handover)</option>
+              <option value="traslado">Traslado entre servicios</option>
+              <option value="urgente">Consulta urgente por complicación</option>
+              <option value="medicacion">Duda de seguridad en medicación</option>
+            </select></div>
+          <div class="field"><label class="lab">Modo</label>
+            <div class="seg" id="modeSeg">
+              <button data-m="practica" class="on">Práctica</button>
+              <button data-m="evaluar">Evaluar</button>
+              <button data-m="modelo">Modelo</button>
+            </div></div>
+        </div>
+        <div class="field"><label class="lab">Área clínica <span style="text-transform:none;font-weight:400">(opcional)</span></label>
+          <input class="inp" id="area" placeholder="p. ej. Traumatología, UCI, Urgencias, Pediatría…"></div>
+        <button class="btn btn-primary btn-block" id="genBtn">Generar caso</button>
+        <details style="margin-top:12px"><summary style="font-size:12px;color:var(--muted);cursor:pointer;font-weight:600">Ajustes avanzados (API)</summary>
+          <div class="row2" style="margin-top:12px">
+            <div class="field"><label class="lab">OpenAI API Key</label><input class="inp" id="apiKey" type="password" placeholder="sk-…" autocomplete="off"><div class="hint">Solo en tu navegador. Compartida entre las apps.</div></div>
+            <div class="field"><label class="lab">Modelo</label><select class="inp" id="model"><option value="gpt-4o-mini" selected>gpt-4o-mini</option><option value="gpt-4o">gpt-4o</option><option value="gpt-4.1-mini">gpt-4.1-mini</option></select></div>
+          </div></details>
+      </div>
+    </section>
+
+    <!-- PRÁCTICA ISBAR -->
+    <section class="panel" id="pracPanel" style="display:none">
+      <div class="panel-h"><span class="eyebrow">Práctica</span><h3>Construye tu ISBAR</h3>
+        <button class="btn btn-line" id="resetPrac" style="margin-left:auto">Nuevo caso</button></div>
+      <div class="panel-b">
+        <div class="caso-box" id="casoBox"></div>
+        <div id="isbarForm"></div>
+        <div class="toolbar">
+          <button class="btn btn-primary" id="evalGlobal">Evaluar ISBAR completo</button>
+          <button class="btn btn-line" id="genModelo">Ver SBAR modelo</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- EVALUAR LIBRE -->
+    <section class="panel" id="evalPanel" style="display:none">
+      <div class="panel-h"><span class="eyebrow">Evaluación</span><h3>Evalúa tu SBAR</h3>
+        <button class="btn btn-line" id="resetEval" style="margin-left:auto">Nuevo caso</button></div>
+      <div class="panel-b">
+        <div class="caso-box" id="casoBoxEval"></div>
+        <div class="field"><label class="lab">Tu SBAR completo</label>
+          <textarea class="inp" id="sbarLibre" rows="10" placeholder="Pega o escribe tu comunicación SBAR/ISBAR completa…"></textarea></div>
+        <button class="btn btn-primary" id="evalLibreBtn">Evaluar</button>
+        <div id="evalLibreOut" style="margin-top:16px"></div>
+      </div>
+    </section>
+
+    <!-- MODELO -->
+    <section class="panel" id="modeloPanel" style="display:none">
+      <div class="panel-h"><span class="eyebrow">Modelo</span><h3>SBAR de referencia</h3>
+        <button class="btn btn-line" id="resetModelo" style="margin-left:auto">Nuevo caso</button></div>
+      <div class="panel-b">
+        <div class="caso-box" id="casoBoxModelo"></div>
+        <div id="modeloOut"></div>
+        <div class="toolbar" id="modeloToolbar" style="display:none">
+          <button class="btn btn-primary" id="dlMW">⬇ Word</button>
+          <button class="btn btn-ghost" id="dlMP">⬇ PDF</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RESULTADO GLOBAL -->
+    <section class="panel" id="resultPanel" style="display:none">
+      <div class="panel-h"><span class="eyebrow">Resultado</span><h3>Evaluación global</h3></div>
+      <div class="panel-b" id="resultBody"></div>
+    </section>
+  </div>
+
+  <div class="col-side">
+    <div class="panel">
+      <div class="panel-h"><span class="eyebrow">Guía</span><h3>Estructura ISBAR</h3></div>
+      <div class="panel-b ref">
+        <div class="comp-row"><div class="badge I">I</div><div class="info"><div class="lbl">Identify / Identificación</div><div class="dl">Quién habla, quién es el paciente, dónde está</div></div></div>
+        <div class="comp-row"><div class="badge S">S</div><div class="info"><div class="lbl">Situation / Situación</div><div class="dl">Qué está pasando AHORA y con qué urgencia</div></div></div>
+        <div class="comp-row"><div class="badge B">B</div><div class="info"><div class="lbl">Background / Antecedentes</div><div class="dl">Historia clínica relevante, concisa</div></div></div>
+        <div class="comp-row"><div class="badge A">A</div><div class="info"><div class="lbl">Assessment / Valoración</div><div class="lbl" style="font-weight:400">Mi opinión clínica: qué creo que ocurre</div></div></div>
+        <div class="comp-row"><div class="badge R">R</div><div class="info"><div class="lbl">Recommendation</div><div class="dl">Qué necesito o propongo: acción concreta</div></div></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><span class="eyebrow">Errores</span><h3>Los más frecuentes</h3></div>
+      <div class="panel-b" style="font-size:13px;color:var(--muted)">
+        <ul style="margin:0;padding-left:18px">
+          <li style="margin-bottom:7px">Assessment vago: «el paciente está peor» sin nombrar la hipótesis clínica.</li>
+          <li style="margin-bottom:7px">Recomendación ausente o genérica: «necesito que venga» sin especificar.</li>
+          <li style="margin-bottom:7px">Exceso de antecedentes irrelevantes en B.</li>
+          <li style="margin-bottom:7px">No comunicar la urgencia en S.</li>
+          <li>Omitir el cierre del bucle (confirmación).</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="foot">SBAR·AI — variante del portfolio · <code>vanilla HTML/JS · OpenAI · docx.js · jsPDF</code> · herramienta formativa</div>
+
+<script>
+/* ═══ KERNEL ═══ */
+const $=s=>document.querySelector(s);
+const el=(t,c)=>{const e=document.createElement(t);if(c)e.className=c;return e;};
+const APP={id:'sbar',version:1};
+const K_KEY='ia_openai_key',K_MODEL='ia_openai_model',K_STATE=APP.id+':state';
+function loadCfg(){ $('#apiKey').value=localStorage.getItem(K_KEY)||''; const m=localStorage.getItem(K_MODEL); if(m)$('#model').value=m; }
+function saveCfg(){ localStorage.setItem(K_KEY,$('#apiKey').value.trim()); localStorage.setItem(K_MODEL,$('#model').value); }
+async function openai(messages,{json=false,temperature=0.6}={}){
+  const key=$('#apiKey').value.trim(); if(!key) throw new Error('NO_KEY');
+  const body={model:$('#model').value,messages,temperature}; if(json) body.response_format={type:'json_object'};
+  const r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify(body)});
+  if(!r.ok){ const t=await r.text(); if(r.status===401) throw new Error('BAD_KEY'); throw new Error('API '+r.status+': '+t.slice(0,180)); }
+  return (await r.json()).choices[0].message.content;
+}
+async function agente(system,user,{json=false,temperature=0.6}={}){ const out=await openai([{role:'system',content:system},{role:'user',content:String(user)}],{json,temperature}); return json?JSON.parse(out):out; }
+function banner(msg,type='info'){ const b=$('#banner'); b.className='banner '+type; b.textContent=msg; b.style.display=msg?'block':'none'; }
+function busy(btn,on,label){ if(on){ btn.dataset.old=btn.innerHTML; btn.disabled=true; btn.innerHTML='<span class="spin"></span> '+(label||'…'); } else { btn.disabled=false; btn.innerHTML=btn.dataset.old||btn.innerHTML; } }
+function handleErr(e){ console.error(e);
+  if(e.message==='NO_KEY') banner('Introduce tu OpenAI API Key en «Ajustes avanzados (API)».','err');
+  else if(e.message==='BAD_KEY') banner('API Key no válida (401).','err');
+  else if(e instanceof SyntaxError) banner('Formato inesperado. Reintenta.','err');
+  else banner('⚠ '+e.message,'err'); }
+function saveState(o){ try{ localStorage.setItem(K_STATE,JSON.stringify({v:APP.version,data:o})); }catch(e){} }
+function loadState(){ try{ const s=JSON.parse(localStorage.getItem(K_STATE)); if(s&&s.v===APP.version) return s.data; localStorage.removeItem(K_STATE);}catch(e){} return null; }
+async function dlWord(filename,blocks){
+  const {Document,Packer,Paragraph,TextRun,HeadingLevel}=docx;
+  const P=(t,o={})=>new Paragraph({children:[new TextRun({text:String(t),...o})],spacing:{after:120}}); const ch=[];
+  blocks.forEach(b=>{ if(b.h1)ch.push(new Paragraph({text:b.h1,heading:HeadingLevel.HEADING_1}));
+    else if(b.h2)ch.push(new Paragraph({text:b.h2,heading:HeadingLevel.HEADING_2}));
+    else if(b.h3)ch.push(new Paragraph({text:b.h3,heading:HeadingLevel.HEADING_3}));
+    else if(b.p!==undefined)ch.push(P(b.p,b.opts||{}));
+    else if(b.bullets)b.bullets.forEach(x=>ch.push(new Paragraph({text:String(x),bullet:{level:0}})));
+    else if(b.kv)b.kv.forEach(([k,v])=>ch.push(new Paragraph({children:[new TextRun({text:k+': ',bold:true}),new TextRun({text:String(v)})],spacing:{after:80}})));
+    else if(b.spacer)ch.push(P('')); });
+  saveAs(await Packer.toBlob(new Document({sections:[{children:ch}]})),filename.endsWith('.docx')?filename:filename+'.docx');
+}
+function dlPDF(filename,blocks){
+  const {jsPDF}=window.jspdf; const doc=new jsPDF({unit:'pt',format:'a4'}); const W=595,M=48; let y=56; const ink=[22,41,46],petrol=[14,75,84],muted=[92,112,118];
+  const line=(txt,size,style,color,gap)=>{ doc.setFont('helvetica',style||'normal'); doc.setFontSize(size||11); doc.setTextColor(...(color||ink));
+    doc.splitTextToSize(String(txt),W-M*2).forEach(l=>{ if(y>800){doc.addPage();y=56;} doc.text(l,M,y); y+=(size||11)*1.35; }); if(gap)y+=gap; };
+  doc.setFillColor(14,75,84); doc.rect(0,0,W,30,'F');
+  blocks.forEach(b=>{ if(b.h1)line(b.h1,17,'bold',petrol,4); else if(b.h2)line(b.h2,14,'bold',petrol,3); else if(b.h3)line(b.h3,12,'bold',ink,2);
+    else if(b.p!==undefined)line(b.p,11,'normal',ink,2); else if(b.bullets)b.bullets.forEach(x=>line('•  '+x,11,'normal',muted,1));
+    else if(b.kv)b.kv.forEach(([k,v])=>line(k+': '+v,11,'normal',ink,1)); else if(b.spacer)y+=8; });
+  doc.save(filename.endsWith('.pdf')?filename:filename+'.pdf');
+}
+
+/* ═══ APP ═══ */
+const COMPS=[
+  {id:'I',lbl:'Identify · Identificación',peso:0.10,hint:'Quién habla, nombre y ubicación del paciente, a quién te diriges.',placeholder:'Soy [nombre], enfermero/a de [planta/servicio]. Me dirijo a [Dr./Dra.]. Le llamo por [nombre paciente], [edad] años, en [habitación/cama]…'},
+  {id:'S',lbl:'Situation · Situación',peso:0.25,hint:'Qué está ocurriendo AHORA. Sé específico/a y transmite la urgencia.',placeholder:'El paciente presenta [signo/síntoma principal] desde hace [tiempo]. Constantes actuales: TA [x/x], FC [x], SpO₂ [x]%…'},
+  {id:'B',lbl:'Background · Antecedentes',peso:0.20,hint:'Historia clínica relevante y concisa. Solo lo que ayuda a entender la situación actual.',placeholder:'Antecedentes relevantes: [diagnóstico principal, alergias, medicación habitual]. Ingresó por [motivo]. Evolución hasta ahora…'},
+  {id:'A',lbl:'Assessment · Valoración',peso:0.25,hint:'Tu hipótesis clínica. NO digas solo "está peor": nombra qué crees que está pasando.',placeholder:'Creo que el paciente está presentando [hipótesis: deterioro respiratorio agudo / sepsis / hipoglucemia…] porque…'},
+  {id:'R',lbl:'Recommendation · Recomendación',peso:0.20,hint:'Qué necesitas o propones: acción concreta, prioridad y cierre del bucle.',placeholder:'Solicito que [venga usted / ordene X / revisemos la medicación]. ¿Está de acuerdo con…? [cierre del bucle]'}
+];
+const ESCENARIOS={deterioro:'Deterioro del paciente',traspaso:'Traspaso de turno',traslado:'Traslado entre servicios',urgente:'Consulta urgente por complicación',medicacion:'Duda de seguridad en medicación'};
+let mode='practica'; let CASO=null; let MODELO=null; let LAST_EV=null;
+
+/* ── AGENTE · Generador de caso ── */
+async function generarCaso(){
+  const esc=$('#escenario').value; const area=$('#area').value.trim();
+  const sys=`Eres enfermero/a docente. Crea un caso clínico realista para practicar la comunicación ISBAR. Escenario: ${ESCENARIOS[esc]}${area?`, área de ${area}`:''}.
+El caso debe requerir una comunicación ISBAR urgente o relevante. Incluye datos suficientes para que el alumno construya cada componente.
+Devuelve SOLO JSON:
+{"titulo":"título breve","escenario":"${ESCENARIOS[esc]}","paciente":{"nombre":"nombre ficticio","edad":número,"sexo":"Hombre|Mujer","cama":"habitación/cama"},"situacion_actual":"descripción de la situación actual y datos urgentes","antecedentes":"historia clínica relevante breve","constantes":{"TA":"…","FC":"…","FR":"…","SpO2":"…","Tª":"…","glucemia":"…"},"medico_receptor":"Dr./Dra. [nombre]","contexto_adicional":"datos extras relevantes para la comunicación (alergias, medicación, etc.)","puntos_clave":["qué debe aparecer en el ISBAR modelo","…"]}`;
+  return await agente(sys,'Genera el caso.',{json:true,temperature:0.85});
+}
+
+/* ── AGENTE · Evaluador ISBAR ── */
+async function evaluarISBAR(componentes, sbarCompleto){
+  const casoStr=JSON.stringify(CASO);
+  const compsSchema=COMPS.map(c=>`{"id":"${c.id}","peso":${c.peso},"nota":0-10,"feedback":"feedback concreto y accionable (1-2 frases)","ok":true|false}`).join(',');
+  const sys=`Eres evaluador de comunicación clínica ISBAR en Enfermería. El caso es: ${casoStr}.
+Evalúa la comunicación ISBAR del alumno: ¿Incluye cada componente lo que debe? ¿Es claro, urgente (cuando proceda), conciso y profesional?
+Componentes y pesos:
+${COMPS.map(c=>`${c.id} (${c.lbl}, peso ${c.peso})`).join('\n')}
+Devuelve SOLO JSON:
+{"componentes":[${compsSchema}],
+ "errores_frecuentes":["error detectado en el ISBAR del alumno (si hay)"],
+ "aciertos":["…"],"sintesis":"2-3 frases de feedback global"}
+Las notas son 0-10 (puede usar decimales). Sé constructivo pero riguroso.`;
+  const sbar = sbarCompleto || COMPS.map(c=>c.id+': '+componentes[c.id]).join('\n\n');
+  return await agente(sys, sbar, {json:true,temperature:0.3});
+}
+
+/* ── Puntuación ponderada en cliente ── */
+function scoreGlobal(ev){ let s=0,w=0; (ev.componentes||[]).forEach((c,i)=>{ const peso=COMPS[i]?COMPS[i].peso:0.2; s+=+(c.nota||0)*peso; w+=peso; }); return w?+(s/w).toFixed(1):0; }
+function verdicto(n){ return n>=9?'Excelente':n>=7?'Notable':n>=5?'Aprobado':'Insuficiente'; }
+const vColor=n=>n>=7?'#1E9E8A':n>=5?'#D98A00':'#D9573F';
+
+/* ── AGENTE · Modelo ISBAR ── */
+async function generarModelo(){
+  const sys=`Eres enfermero/a experto. Redacta el ISBAR modelo (de referencia) para el siguiente caso clínico.
+Caso: ${JSON.stringify(CASO)}
+Devuelve SOLO JSON: {"I":"texto componente I","S":"texto componente S","B":"texto componente B","A":"texto componente A","R":"texto componente R","notas":"aspectos clave de calidad"}`;
+  return await agente(sys,'Genera el ISBAR modelo.',{json:true,temperature:0.4});
+}
+
+/* ── Render del caso ── */
+function renderCaso(targetId){ const c=CASO; const box=$(targetId); if(!box||!c)return;
+  const consts=Object.entries(c.constantes||{}).filter(([,v])=>v&&String(v).trim()).map(([k,v])=>`${k}: ${v}`).join(' · ');
+  box.innerHTML=`<h4>Caso · ${c.escenario||''}</h4>
+    <div class="ctx">${c.paciente.nombre||''} · ${c.paciente.edad||''} años · ${c.paciente.sexo||''} · ${c.paciente.cama||''} · Médico receptor: ${c.medico_receptor||'—'}</div>
+    <div class="txt">${c.situacion_actual||''}\n\n${c.antecedentes||''}${consts?'\n\n'+consts:''}${c.contexto_adicional?'\n\n'+c.contexto_adicional:''}</div>`; }
+
+/* ── Modo Práctica ── */
+function buildISBARForm(){ const f=$('#isbarForm'); f.innerHTML='';
+  COMPS.forEach(c=>{ const box=el('div','isbar-comp'); box.id='comp_'+c.id;
+    box.innerHTML=`<div class="comp-h"><span class="comp-badge ${c.id}">${c.id}</span><span class="comp-lbl">${c.lbl}</span><span class="comp-peso">peso ${(c.peso*100).toFixed(0)}%</span><span class="comp-nota" id="nota_${c.id}"></span></div>
+      <div class="comp-hint">${c.hint}</div>
+      <textarea class="inp" id="ta_${c.id}" rows="3" placeholder="${c.placeholder}"></textarea>
+      <div class="comp-fb" id="fb_${c.id}"></div>`;
+    f.appendChild(box); }); }
+
+async function evalGlobal(){ const comps={}; COMPS.forEach(c=>{ comps[c.id]=$('#ta_'+c.id).value.trim(); });
+  const empty=COMPS.filter(c=>!comps[c.id]);
+  if(empty.length>1){ banner(`Rellena al menos ${COMPS.length-1} componentes antes de evaluar.`,'info'); return; }
+  const btn=$('#evalGlobal'); busy(btn,true,'Evaluando…');
+  try{ const ev=await evaluarISBAR(comps); LAST_EV=ev; renderResultado(ev,comps); $('#resultPanel').style.display='block'; $('#resultPanel').scrollIntoView({behavior:'smooth',block:'nearest'}); saveState({mode,caso:CASO,comps,ev}); }
+  catch(e){ handleErr(e); } finally{ busy(btn,false); } }
+
+async function genModeloPrac(){ const btn=$('#genModelo'); busy(btn,true,'Generando…');
+  try{ MODELO=await generarModelo(); renderModeloBox($('#resultPanel')); $('#resultPanel').style.display='block'; $('#resultPanel').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+  catch(e){ handleErr(e); } finally{ busy(btn,false); } }
+
+function renderResultado(ev,comps){
+  const b=$('#resultBody'); b.innerHTML=''; const g=scoreGlobal(ev); const verd=verdicto(g);
+  const vc=vColor(g);
+  b.innerHTML=`<div class="score-big"><span class="num">${g}</span><span class="den">/ 10</span><span class="verdict" style="background:${vc}22;color:${vc}">${verd}</span></div>
+    ${ev.sintesis?`<p style="font-size:14.5px;margin:2px 0 8px">${ev.sintesis}</p>`:''}`;
+  COMPS.forEach((c,i)=>{ const d=(ev.componentes||[])[i]||{}; const n=+(d.nota||0); const vc2=vColor(n);
+    const box=$('#comp_'+c.id); if(box){ box.classList.remove('eval-ok','eval-warn','eval-err'); box.classList.add(n>=7?'eval-ok':n>=5?'eval-warn':'eval-err'); }
+    const notaEl=$('#nota_'+c.id); if(notaEl) notaEl.textContent=n+'/10'; notaEl&&(notaEl.style.color=vc2);
+    const fbEl=$('#fb_'+c.id); if(fbEl){ fbEl.textContent=d.feedback||''; fbEl.classList.add('show'); }
+    b.innerHTML+=`<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-weight:600;font-size:13.5px;margin-bottom:4px"><span>${c.id} · ${c.lbl.split(' · ')[1]||c.lbl}</span><span style="font-family:'JetBrains Mono';color:${vc2}">${n}/10</span></div>
+      <div class="barwrap"><div class="barfill" style="width:${n*10}%;background:${vc2}"></div></div></div>`; });
+  if(ev.errores_frecuentes&&ev.errores_frecuentes.length) b.innerHTML+=`<p style="font-weight:700;font-size:13.5px;margin:12px 0 4px;color:var(--coral)">Errores detectados</p><ul class="errlist">${ev.errores_frecuentes.map(e=>`<li>${e}</li>`).join('')}</ul>`;
+  if(ev.aciertos&&ev.aciertos.length) b.innerHTML+=`<p style="font-weight:700;font-size:13.5px;margin:10px 0 4px;color:var(--green)">Puntos fuertes</p><ul class="errlist">${ev.aciertos.map(a=>`<li>${a}</li>`).join('')}</ul>`;
+  const tb=el('div','toolbar'); tb.innerHTML='<button class="btn btn-primary" id="dlEvW">⬇ Informe Word</button><button class="btn btn-ghost" id="dlEvP">⬇ Informe PDF</button>';
+  b.appendChild(tb); const bk=evalBlocks(ev,comps,g,verd); $('#dlEvW').onclick=()=>dlWord('sbar_evaluacion',bk); $('#dlEvP').onclick=()=>dlPDF('sbar_evaluacion',bk); }
+
+/* ── Modo Evaluar libre ── */
+async function evalLibre(){ const sbar=$('#sbarLibre').value.trim(); if(!sbar){ banner('Pega tu SBAR antes de evaluar.','info'); return; }
+  const btn=$('#evalLibreBtn'); busy(btn,true,'Evaluando…');
+  try{ const ev=await evaluarISBAR({},sbar); LAST_EV=ev; renderEvalLibreOut(ev,sbar); }
+  catch(e){ handleErr(e); } finally{ busy(btn,false); } }
+
+function renderEvalLibreOut(ev,sbar){ const b=$('#evalLibreOut'); b.innerHTML=''; const g=scoreGlobal(ev); const vc=vColor(g);
+  b.innerHTML=`<div class="score-big"><span class="num">${g}</span><span class="den">/ 10</span><span class="verdict" style="background:${vc}22;color:${vc}">${verdicto(g)}</span></div>`;
+  COMPS.forEach((c,i)=>{ const d=(ev.componentes||[])[i]||{}; const n=+(d.nota||0);
+    b.innerHTML+=`<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:13.5px;font-weight:600;margin-bottom:4px"><span>${c.id} · ${c.lbl.split(' · ')[1]||c.lbl}</span><span style="font-family:'JetBrains Mono';color:${vColor(n)}">${n}/10</span></div>
+      <div class="barwrap"><div class="barfill" style="width:${n*10}%;background:${vColor(n)}"></div></div>
+      <div style="font-size:12.5px;color:var(--muted);margin-top:3px">${d.feedback||''}</div></div>`; });
+  if(ev.errores_frecuentes&&ev.errores_frecuentes.length) b.innerHTML+=`<p style="font-weight:700;margin:8px 0 4px;color:var(--coral);font-size:13.5px">Errores</p><ul class="errlist">${ev.errores_frecuentes.map(e=>`<li>${e}</li>`).join('')}</ul>`;
+  const tb=el('div','toolbar'); tb.innerHTML='<button class="btn btn-primary" id="dlLW">⬇ Word</button><button class="btn btn-ghost" id="dlLP">⬇ PDF</button>';
+  b.appendChild(tb); const bk=evalBlocks(ev,{},g,verdicto(g),sbar);
+  $('#dlLW').onclick=()=>dlWord('sbar_evaluacion',bk); $('#dlLP').onclick=()=>dlPDF('sbar_evaluacion',bk); }
+
+/* ── Modo Modelo ── */
+async function cargarModelo(){ const btn=$('#genBtn'); busy(btn,true,'Generando modelo…');
+  try{ MODELO=await generarModelo(); renderModeloBox($('#modeloOut')); $('#modeloToolbar').style.display='flex'; saveState({mode,caso:CASO,modelo:MODELO}); }
+  catch(e){ handleErr(e); } finally{ busy(btn,false); } }
+
+function renderModeloBox(container){ if(!MODELO)return;
+  container.innerHTML=`<div class="modelo-box">${COMPS.map(c=>`<div class="modelo-comp ${c.id}"><div class="mc-lbl">${c.id} — ${c.lbl}</div><div class="mc-txt">${MODELO[c.id]||'—'}</div></div>`).join('')}${MODELO.notas?`<div style="font-size:12.5px;color:var(--muted);margin-top:12px;border-top:1px solid var(--line);padding-top:8px">${MODELO.notas}</div>`:''}</div>`; }
+
+/* ── Export ── */
+function evalBlocks(ev,comps,g,verd,sbarLibre){
+  const b=[{h1:'Evaluación ISBAR'},{kv:[['Escenario',CASO.escenario||'—'],['Nota',g+'/10'],['Veredicto',verd]]},{spacer:true}];
+  if(sbarLibre){ b.push({h3:'SBAR del alumno'}); b.push({p:sbarLibre}); b.push({spacer:true}); }
+  b.push({h3:'Por componente'});
+  COMPS.forEach((c,i)=>{ const d=(ev.componentes||[])[i]||{}; b.push({kv:[[c.id+' ('+c.lbl+')',String(d.nota||0)+'/10 — '+(d.feedback||'')]]});
+    if(comps&&comps[c.id]) b.push({p:'Escrito: '+comps[c.id]}); });
+  if(ev.errores_frecuentes){b.push({h3:'Errores detectados'});b.push({bullets:ev.errores_frecuentes});}
+  if(ev.aciertos){b.push({h3:'Puntos fuertes'});b.push({bullets:ev.aciertos});}
+  if(MODELO){ b.push({spacer:true});b.push({h3:'SBAR modelo'}); COMPS.forEach(c=>b.push({kv:[[c.id,MODELO[c.id]||'—']]})); }
+  return b;
+}
+function modeloBlocks(){ const b=[{h1:'SBAR modelo'},{kv:[['Caso',CASO.titulo||'—'],['Escenario',CASO.escenario||'—']]},{spacer:true}];
+  COMPS.forEach(c=>{ b.push({h3:c.id+' — '+c.lbl}); b.push({p:MODELO[c.id]||'—'}); }); if(MODELO.notas)b.push({p:MODELO.notas}); return b; }
+
+/* ── Flujo general ── */
+function setMode(m){ mode=m; document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  ['pracPanel','evalPanel','modeloPanel','resultPanel'].forEach(id=>$(('#'+id)).style.display='none'); }
+
+async function generar(){ banner(''); const btn=$('#genBtn'); busy(btn,true,'Generando caso…');
+  try{ CASO=await generarCaso(); MODELO=null; LAST_EV=null;
+    if(mode==='practica'){ renderCaso('#casoBox'); buildISBARForm(); $('#pracPanel').style.display='block'; $('#resultPanel').style.display='none'; $('#pracPanel').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+    else if(mode==='evaluar'){ renderCaso('#casoBoxEval'); $('#sbarLibre').value=''; $('#evalLibreOut').innerHTML=''; $('#evalPanel').style.display='block'; $('#evalPanel').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+    else if(mode==='modelo'){ renderCaso('#casoBoxModelo'); $('#modeloOut').innerHTML=''; $('#modeloToolbar').style.display='none'; await cargarModelo(); $('#modeloPanel').style.display='block'; $('#modeloPanel').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+    saveState({mode,caso:CASO});
+  }catch(e){ handleErr(e); } finally{ busy(btn,false); } }
+
+function resetAll(){ CASO=null; MODELO=null; LAST_EV=null; localStorage.removeItem(K_STATE);
+  ['pracPanel','evalPanel','modeloPanel','resultPanel'].forEach(id=>$(('#'+id)).style.display='none'); window.scrollTo({top:0,behavior:'smooth'}); }
+
+/* ── INIT ── */
+window.addEventListener('DOMContentLoaded',()=>{
+  loadCfg();
+  $('#apiKey').addEventListener('change',saveCfg); $('#model').addEventListener('change',saveCfg);
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+  $('#genBtn').onclick=generar;
+  $('#evalGlobal').onclick=evalGlobal; $('#genModelo').onclick=genModeloPrac;
+  $('#evalLibreBtn').onclick=evalLibre;
+  $('#dlMW').onclick=()=>dlWord('sbar_modelo',modeloBlocks()); $('#dlMP').onclick=()=>dlPDF('sbar_modelo',modeloBlocks());
+  ['#resetPrac','#resetEval','#resetModelo'].forEach(s=>{ const e=$(s); if(e) e.onclick=resetAll; });
+  const prev=loadState();
+  if(prev&&prev.caso){ CASO=prev.caso; mode=prev.mode||'practica'; document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
+    if(mode==='practica'){ renderCaso('#casoBox'); buildISBARForm(); $('#pracPanel').style.display='block';
+      if(prev.comps) COMPS.forEach(c=>{ const ta=$('#ta_'+c.id); if(ta)ta.value=prev.comps[c.id]||''; });
+      if(prev.ev){ LAST_EV=prev.ev; renderResultado(prev.ev,prev.comps||{}); $('#resultPanel').style.display='block'; } }
+    else if(mode==='evaluar'){ renderCaso('#casoBoxEval'); $('#evalPanel').style.display='block'; }
+    else if(mode==='modelo'){ renderCaso('#casoBoxModelo'); if(prev.modelo){ MODELO=prev.modelo; renderModeloBox($('#modeloOut')); $('#modeloToolbar').style.display='flex'; } $('#modeloPanel').style.display='block'; } }
+});
+</script>
+</body>
+</html>
